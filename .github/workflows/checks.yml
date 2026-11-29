@@ -1,0 +1,34 @@
+name: Checks
+# Builds the Docker image and checks that the app imports inside it, on pull
+# requests. release.yml also calls it, so everything that ships from main has
+# passed the same checks first. The repo has no linter, type checker or tests,
+# so this is the minimum that catches a broken Dockerfile, a missing
+# dependency or a syntax error.
+on:
+  pull_request:
+  workflow_call:
+
+# A newer push to a pull request cancels its older run. When release.yml calls
+# this workflow, the group is unique to the calling run, so nothing is
+# cancelled or held back by another release run.
+concurrency:
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # No build cache: the image is python:3.12-slim plus four small pip
+      # packages and builds in well under a minute.
+      - name: Build Docker image
+        run: docker build --tag rekry-tg-hook:checks .
+
+      - name: Import the app
+        run: docker run --rm rekry-tg-hook:checks python -c "import main"
