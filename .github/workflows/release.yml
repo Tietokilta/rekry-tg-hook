@@ -40,14 +40,19 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ env.image }}:sha-${{ github.sha }}
-            ${{ env.image }}:latest
+      # The base image and dependencies are not pinned, so this build can
+      # differ from the one checks.yml tested. Import the app in the image
+      # that is actually pushed before publishing it.
+      - name: Build Docker image
+        run: docker build --tag "$image:sha-$GITHUB_SHA" --tag "$image:latest" .
+
+      - name: Import the app
+        run: docker run --rm "$image:sha-$GITHUB_SHA" python -c "import main"
+
+      - name: Push Docker image
+        run: |
+          docker push "$image:sha-$GITHUB_SHA"
+          docker push "$image:latest"
 
   deploy:
     name: Deploy to Azure
