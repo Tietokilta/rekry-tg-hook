@@ -76,6 +76,15 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      # The action first updates the app's image setting and, unless the app is
+      # hosted on Azure Container Apps, restarts it; an error in either fails
+      # this step. It then asks the Functions host to sync triggers and turns
+      # any error from that call into the warning "Failed to sync function
+      # triggers". This image runs uvicorn without a Functions host or
+      # triggers, which likely explains the warning, but the warning does not
+      # say why the call failed. Neither the warning nor a green step shows
+      # that the new image was pulled, started or serves traffic: an unhealthy
+      # new container can look the same.
       - name: Deploy the image to the Function App
         uses: Azure/functions-container-action@34b21fe082f2ef9e4c1e686c2ec56a582dcf7de6 # v1.2.5
         with:
@@ -83,3 +92,5 @@ jobs:
           image: ${{ env.image }}:sha-${{ github.sha }}
       # No post-deploy wait: the app exposes only POST /webhook, which needs a
       # signed Ghost payload and reports nothing about the commit it serves.
+      # Adding one needs an unauthenticated GET endpoint that returns the
+      # commit, passed into the image as a build arg; then wait for it here.
