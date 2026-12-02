@@ -1,15 +1,10 @@
 name: Release
-# Everything that ships from main: run checks.yml, then build and push the
-# Docker image and deploy it to the Azure Function App.
 on:
   push:
     branches:
       - main
 
-# Runs queue instead of cancelling each other, so a newer push never stops a
-# push or deploy halfway. GitHub keeps at most one pending run per group: when
-# a third push arrives while one run is in progress and another is waiting,
-# the waiting run is replaced by the newer one, which ships its commits too.
+# Queue instead of cancelling, so a push or deploy never stops halfway.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -40,9 +35,8 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # The base image and dependencies are not pinned, so this build can
-      # differ from the one checks.yml tested. Import the app in the image
-      # that is actually pushed before publishing it.
+      # The base image and dependencies are unpinned, so this build can differ
+      # from the one checks.yml tested.
       - name: Build Docker image
         run: docker build --tag "$image:sha-$GITHUB_SHA" --tag "$image:latest" .
 
@@ -59,14 +53,12 @@ jobs:
     needs: docker-build-and-push
     runs-on: ubuntu-latest
     environment: production
-    # One deploy to the app at a time, never cancelled halfway.
     concurrency:
       group: deploy-tik-rekry-tg-bot-prod
       cancel-in-progress: false
     permissions:
       contents: read
-      # Azure login uses OIDC. The federated credential trusts this job's
-      # subject, repo:Tietokilta/rekry-tg-hook:environment:production.
+      # The federated credential trusts the production environment's subject
       id-token: write
     steps:
       - name: Login via Azure CLI
@@ -76,21 +68,11 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      # The action first updates the app's image setting and, unless the app is
-      # hosted on Azure Container Apps, restarts it; an error in either fails
-      # this step. It then asks the Functions host to sync triggers and turns
-      # any error from that call into the warning "Failed to sync function
-      # triggers". This image runs uvicorn without a Functions host or
-      # triggers, which likely explains the warning, but the warning does not
-      # say why the call failed. Neither the warning nor a green step shows
-      # that the new image was pulled, started or serves traffic: an unhealthy
-      # new container can look the same.
+      # "Failed to sync function triggers" is likely because the image runs
+      # uvicorn, not a Functions host. A green step does not show the new image
+      # serves traffic.
       - name: Deploy the image to the Function App
         uses: Azure/functions-container-action@34b21fe082f2ef9e4c1e686c2ec56a582dcf7de6 # v1.2.5
         with:
           app-name: tik-rekry-tg-bot-prod
           image: ${{ env.image }}:sha-${{ github.sha }}
-      # No post-deploy wait: the app exposes only POST /webhook, which needs a
-      # signed Ghost payload and reports nothing about the commit it serves.
-      # Adding one needs an unauthenticated GET endpoint that returns the
-      # commit, passed into the image as a build arg; then wait for it here.
